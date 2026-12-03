@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Random Forest Classifier Web Application</title>
+    <meta name="description" content="In-browser Machine Learning application: Upload any tabular CSV, train a from-scratch Random Forest classifier, evaluate performance, and predict live.">
+    <!-- Google Fonts: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- Chart.js and PapaParse via CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+    <div class="container">
+        <!-- Header -->
+        <header class="app-header">
+            <div class="brand-wrapper">
+                <div class="brand-icon">🌲</div>
+                <div>
+                    <h1 class="app-title">Random Forest Classifier Studio</h1>
+                    <p class="app-subtitle">Zero backend, pure in-browser ML: Upload CSV, Train, Evaluate, and Predict</p>
+                </div>
+            </div>
+            <button id="theme-toggle" class="btn btn-secondary" aria-label="Toggle Theme">🌙 Dark Mode</button>
+        </header>
+
+        <!-- 1. Upload Section -->
+        <section class="card-section" id="upload-section">
+            <h2 class="card-title">1. Upload Tabular Dataset</h2>
+            <p class="card-description">Upload any tabular CSV file with a categorical or binary target column. All computations, charts, and metrics are computed 100% live in your browser.</p>
+            
+            <div class="dropzone" id="drop-zone">
+                <div class="dropzone-icon">📁</div>
+                <div class="dropzone-text">Drag and drop your CSV file here</div>
+                <div class="dropzone-subtext">Supports files up to ~50,000 rows. No data leaves your machine.</div>
+                
+                <div class="upload-actions">
+                    <label class="btn btn-primary" for="file-input">
+                        Browse CSV File
+                        <input type="file" id="file-input" accept=".csv" style="display: none;">
+                    </label>
+                    <button id="btn-load-sample-ai4i" class="btn btn-secondary" type="button">
+                        Load AI4I Predictive Maintenance (Sample)
+                    </button>
+                    <button id="btn-load-sample-iris" class="btn btn-secondary" type="button">
+                        Load Iris Multiclass (Sample)
+                    </button>
+                </div>
+            </div>
+
+            <div id="file-summary-badge" class="badge-tag hidden"></div>
+            <div id="loading-status" class="alert-box alert-warning hidden" style="margin-top: 1rem;"></div>
+
+            <!-- Preview Table -->
+            <div id="preview-section" class="hidden" style="margin-top: 1.5rem;">
+                <div style="display: flex; justify-content: space-between; align-items: center;">
+                    <h3 style="font-size: 0.95rem; font-weight: 700;">Dataset Preview</h3>
+                    <span id="preview-meta" style="font-size: 0.8rem; color: var(--text-muted);"></span>
+                </div>
+                <div class="table-responsive">
+                    <table class="data-table">
+                        <thead id="preview-thead"></thead>
+                        <tbody id="preview-tbody"></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- 2. Data Setup Section -->
+        <section class="card-section hidden" id="setup-section">
+            <h2 class="card-title">2. Target & Feature Selection</h2>
+            <p class="card-description">Choose your classification target and select features. ID columns and known leakage causes are automatically detected and deselected.</p>
+            
+            <div class="form-group" style="max-width: 450px; margin-bottom: 1.5rem;">
+                <label class="form-label" for="target-select">Classification Target Column:</label>
+                <select id="target-select" class="form-control"></select>
+            </div>
+
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
+                <label class="form-label">Select Feature Predictors:</label>
+                <div style="display: flex; gap: 0.5rem;">
+                    <button id="btn-select-all-features" class="btn btn-secondary" style="padding: 0.35rem 0.75rem; font-size: 0.8rem;" type="button">Select All</button>
+                    <button id="btn-deselect-all-features" class="btn btn-secondary" style="padding: 0.35rem 0.75rem; font-size: 0.8rem;" type="button">Deselect All</button>
+                </div>
+            </div>
+            <div class="features-grid" id="features-container"></div>
+        </section>
+
+        <!-- 3. Preprocessing Summary Section -->
+        <section class="card-section hidden" id="preprocess-section">
+            <h2 class="card-title">3. Automated Preprocessing Pipeline</h2>
+            <p class="card-description">Summary of cleaning transformations: duplicate elimination, missing value imputation (median for numeric, mode for categorical), and feature encoding.</p>
+
+            <div class="stats-grid" id="preprocess-stats-grid"></div>
+
+            <div id="imbalance-alert" class="alert-box alert-warning hidden">
+                <span>⚠️</span>
+                <span id="imbalance-alert-text"></span>
+            </div>
+
+            <div class="charts-grid-2col" style="margin-bottom: 0;">
+                <div class="chart-card">
+                    <div class="chart-card-title">Target Class Distribution</div>
+                    <div class="chart-container-fixed">
+                        <canvas id="canvas-class-dist"></canvas>
+                    </div>
+                </div>
+                <div class="chart-card" style="display: flex; flex-direction: column; justify-content: center;">
+                    <div class="chart-card-title">Encoding Options</div>
+                    <p style="font-size: 0.88rem; color: var(--text-muted); margin-bottom: 1rem;">
+                        Select how categorical features should be transformed before constructing CART decision splits.
+                    </p>
+                    <div class="form-group">
+                        <label class="form-label" for="encoding-select">Categorical Encoding Method:</label>
+                        <select id="encoding-select" class="form-control">
+                            <option value="onehot" selected>One-Hot Encoding (Binary indicators)</option>
+                            <option value="label">Label Encoding (Ordinal indices)</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 4. Model Hyperparameters & Training -->
+        <section class="card-section" id="model-settings-section">
+            <h2 class="card-title">4. Random Forest Configuration</h2>
+            <p class="card-description">Configure the ensemble architecture and training parameters, or click Auto-Tune to automatically discover the optimal settings via OOB cross-validation.</p>
+
+            <div class="form-grid">
+                <div class="form-group">
+                    <label class="form-label" for="train-test-slider">Train / Test Split Ratio:</label>
+                    <input type="range" id="train-test-slider" min="50" max="90" value="80" step="5" class="form-control">
+                    <span id="train-test-value" style="font-size: 0.82rem; font-weight: 700; color: var(--primary);">80% Train / 20% Test (Stratified)</span>
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="n-trees-input">Number of Trees (n_estimators):</label>
+                    <input type="number" id="n-trees-input" class="form-control" value="40" min="5" max="150" step="5">
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="max-depth-input">Max Tree Depth:</label>
+                    <input type="number" id="max-depth-input" class="form-control" value="12" min="2" max="30">
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="min-samples-split-input">Min Samples Split:</label>
+                    <input type="number" id="min-samples-split-input" class="form-control" value="2" min="2" max="20">
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="max-features-select">Max Features per Split:</label>
+                    <select id="max-features-select" class="form-control">
+                        <option value="sqrt" selected>sqrt(Features) [Default]</option>
+                        <option value="log2">log2(Features)</option>
+                        <option value="all">All Features (Bagging)</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="random-seed-input">Random Seed (PRNG):</label>
+                    <input type="number" id="random-seed-input" class="form-control" value="42" min="1" max="999999">
+                </div>
+            </div>
+
+            <label class="form-checkbox-label">
+                <input type="checkbox" id="balanced-bootstrap-checkbox">
+                <span>Enable Class-Balanced Bootstrap (samples classes inversely proportional to class frequency to boost rare class recall)</span>
+            </label>
+
+            <div style="display: flex; gap: 1rem; margin-top: 1.5rem; flex-wrap: wrap;">
+                <button id="btn-train-model" class="btn btn-primary" type="button" style="padding: 0.8rem 1.8rem;">
+                    🚀 Train Random Forest
+                </button>
+                <button id="btn-auto-tune" class="btn btn-accent" type="button" style="padding: 0.8rem 1.5rem;">
+                    ⚡ Auto-Tune Hyperparameters
+                </button>
+            </div>
+
+            <!-- Training Progress Bar -->
+            <div id="training-progress-container" class="progress-container hidden">
+                <div class="progress-header">
+                    <span>Ensemble Construction</span>
+                    <span id="progress-percent">0%</span>
+                </div>
+                <div class="progress-track">
+                    <div id="progress-bar" class="progress-fill"></div>
+                </div>
+                <div id="progress-message" class="progress-status">Initializing Web Worker...</div>
+            </div>
+        </section>
+
+        <!-- 5. Live Results & Visualizations -->
+        <section class="card-section hidden" id="results-section">
+            <h2 class="card-title">5. Evaluation Results & Performance Metrics</h2>
+            <p class="card-description">All metrics below are computed directly on the held-out stratified test set using the live-trained JavaScript Random Forest model.</p>
+
+            <!-- Metrics Banner -->
+            <div class="metrics-banner">
+                <div class="metric-pill">
+                    <div class="metric-pill-label">Test Accuracy</div>
+                    <div class="metric-pill-value" id="metric-accuracy">0.0%</div>
+                    <div class="metric-pill-sub">Overall Test Accuracy</div>
+                </div>
+                <div class="metric-pill baseline">
+                    <div class="metric-pill-label">Naive Baseline</div>
+                    <div class="metric-pill-value" id="metric-baseline">0.0%</div>
+                    <div class="metric-pill-sub">Majority-Class Benchmark</div>
+                </div>
+                <div class="metric-pill macro">
+                    <div class="metric-pill-label">Macro F1-Score</div>
+                    <div class="metric-pill-value" id="metric-f1">0.0%</div>
+                    <div class="metric-pill-sub">Unweighted Class Average</div>
+                </div>
+                <div class="metric-pill">
+                    <div class="metric-pill-label">Macro Precision</div>
+                    <div class="metric-pill-value" id="metric-precision">0.0%</div>
+                    <div class="metric-pill-sub">Unweighted Class Average</div>
+                </div>
+                <div class="metric-pill">
+                    <div class="metric-pill-label">Macro Recall</div>
+                    <div class="metric-pill-value" id="metric-recall">0.0%</div>
+                    <div class="metric-pill-sub">Unweighted Class Average</div>
+                </div>
+                <div class="metric-pill">
+                    <div class="metric-pill-label">OOB Accuracy</div>
+                    <div class="metric-pill-value" id="metric-oob">0.0%</div>
+                    <div class="metric-pill-sub">Out-Of-Bag Generalization</div>
+                </div>
+            </div>
+
+            <!-- Imbalance Notice Callout -->
+            <div id="imbalance-notice-box" class="alert-box alert-warning hidden">
+                <span>💡</span>
+                <span id="imbalance-notice-text"></span>
+            </div>
+
+            <!-- Dynamic Conclusion Box -->
+            <div class="conclusion-card">
+                <div class="conclusion-title">
+                    <span>📋</span> Automated Analytical Findings (Computed from Live Model Run)
+                </div>
+                <div class="conclusion-body" id="conclusion-text"></div>
+            </div>
+
+            <!-- Charts 2-Column Grid: Confusion Matrix & ROC -->
+            <div class="charts-grid-2col">
+                <div class="chart-card">
+                    <div class="chart-card-title">Confusion Matrix Heatmap</div>
+                    <div id="cm-container"></div>
+                </div>
+                <div class="chart-card">
+                    <div class="chart-card-title">Receiver Operating Characteristic (ROC Curve)</div>
+                    <div class="chart-container-fixed">
+                        <canvas id="canvas-roc-curve"></canvas>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Charts 2-Column Grid: Feature Importance & Tree Accuracy Curve -->
+            <div class="charts-grid-2col">
+                <div class="chart-card">
+                    <div class="chart-card-title">Feature Importance (MDI vs Permutation)</div>
+                    <div id="top-features-highlight-text" style="font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 0.5rem;"></div>
+                    <div class="chart-container-fixed">
+                        <canvas id="canvas-feature-importance"></canvas>
+                    </div>
+                </div>
+                <div class="chart-card">
+                    <div class="chart-card-title">Accuracy Convergence vs Number of Trees</div>
+                    <div class="chart-container-fixed">
+                        <canvas id="canvas-trees-accuracy"></canvas>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Per-Class Metrics Table -->
+            <div style="margin-top: 1rem;">
+                <h3 style="font-size: 1rem; font-weight: 700; margin-bottom: 0.75rem;">Per-Class Evaluation Breakdown</h3>
+                <div class="table-responsive">
+                    <table class="data-table">
+                        <thead id="per-class-thead"></thead>
+                        <tbody id="per-class-tbody"></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- 6. Live Dynamic Prediction -->
+        <section class="card-section hidden" id="prediction-section">
+            <h2 class="card-title">6. Live Model Prediction & Inference</h2>
+            <p class="card-description">Provide input values for the selected features. The model dynamically evaluates the inputs across all decision trees and returns class probabilities and decision drivers.</p>
+
+            <form id="prediction-form" class="pred-form-grid" onsubmit="return false;"></form>
+
+            <button id="btn-run-prediction" class="btn btn-primary" type="button" style="padding: 0.75rem 1.8rem;">
+                🔮 Predict Class
+            </button>
+
+            <div id="prediction-result-card" class="prediction-outcome hidden">
+                <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem;">
+                    <div>
+                        <div id="predicted-class-badge" class="pred-badge">Predicted Class: 0</div>
+                        <div id="prediction-confidence" style="font-size: 0.95rem; font-weight: 700; margin-top: 0.4rem; color: var(--text-secondary);">Confidence: 0.0%</div>
+                    </div>
+                    <div id="prediction-explanation-text" style="font-size: 0.88rem; max-width: 500px; color: var(--text-muted);"></div>
+                </div>
+
+                <div class="chart-card" style="margin-top: 1rem;">
+                    <div class="chart-card-title">Ensemble Vote Probability Distribution</div>
+                    <div class="chart-container-fixed" style="height: 220px;">
+                        <canvas id="canvas-prediction-probs"></canvas>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 7. Export Center -->
+        <section class="card-section hidden" id="export-section">
+            <h2 class="card-title">7. Export Results & Trained Model</h2>
+            <p class="card-description">Download the computed evaluation metrics, feature importance rankings, or the full trained Random Forest model serialized as JSON.</p>
+
+            <div style="display: flex; gap: 1rem; flex-wrap: wrap;">
+                <button id="btn-export-metrics-csv" class="btn btn-secondary" type="button">
+                    📥 Download Metrics (CSV)
+                </button>
+                <button id="btn-export-metrics-json" class="btn btn-secondary" type="button">
+                    📥 Download Metrics (JSON)
+                </button>
+                <button id="btn-export-model-json" class="btn btn-secondary" type="button">
+                    💾 Download Trained Model (JSON)
+                </button>
+            </div>
+        </section>
+    </div>
+
+    <!-- Application Scripts -->
+    <script src="js/forest.js"></script>
+    <script src="js/preprocess.js"></script>
+    <script src="js/metrics.js"></script>
+    <script src="js/charts.js"></script>
+    <script src="js/app.js"></script>
+</body>
+</html>
